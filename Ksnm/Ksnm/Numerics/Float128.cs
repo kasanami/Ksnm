@@ -21,10 +21,12 @@ freely, subject to the following restrictions:
 
 3. This notice may not be removed or altered from any source distribution.
 */
+using Ksnm.ExtensionMethods.System.Double;
 using System;
 using System.Diagnostics.CodeAnalysis;
 using System.Globalization;
 using System.Numerics;
+using System.Runtime.InteropServices;
 using System.Text;
 
 namespace Ksnm.Numerics;
@@ -43,6 +45,7 @@ namespace Ksnm.Numerics;
 /// Fraction : Significand - 1.0 (先頭の1を加えない、ケチ表現の値)
 /// Significand : 1.0 + Fraction (先頭の1が含まれている値) 計算に使用する仮数全体
 /// </summary>
+[StructLayout(LayoutKind.Explicit)]
 public readonly struct Float128 :
     IComparable,
     IComparable<Float128>,
@@ -99,6 +102,11 @@ public readonly struct Float128 :
     /// SignificandLength + guard/round/sticky.
     /// </summary>
     const int SignificandWithExtraLength = SignificandLength + ExtraLength;
+    /// <summary>
+    /// 115
+    /// FractionLength + guard/round/sticky.
+    /// </summary>
+    const int FractionWithExtraLength = FractionLength + ExtraLength;
     static readonly UInt128 SignificandMask = (UInt128.One << SignificandLength) - 1;
     /// <summary>
     /// 1.0の仮数を表す。
@@ -147,11 +155,16 @@ public readonly struct Float128 :
     #endregion 定数
 
     #region Fields
+    [FieldOffset(0)]
     private readonly UInt128 _bits;
+    [FieldOffset(8)]
+    private readonly UInt64 _upper;
+    [FieldOffset(0)]
+    private readonly UInt64 _lower;
     #endregion Fields
 
     #region Constants
-    public static readonly UInt128 ZeroBits = new UInt128(0x8000000000000000UL, 0);
+    public static readonly UInt128 ZeroBits = new UInt128(0, 0);
     public static readonly Float128 Zero = new Float128(ZeroBits);
 
     public static readonly UInt128 NegativeZeroBits = new UInt128(0x8000000000000000UL, 0);
@@ -165,13 +178,16 @@ public readonly struct Float128 :
 
     public static readonly Float128 NaN = new Float128(0x7FFF800000000000UL, 0);
 
-    public static readonly Float128 One = new Float128(0x3FFF000000000000UL, 0);
+    public static readonly Float128 One = new Float128(0, 0x3FFF, 0, 0);
 
-    public static readonly Float128 NegativeOne = new Float128(0xBFFF000000000000UL, 0);
+    public static readonly Float128 NegativeOne = new Float128(1, 0x3FFF, 0, 0);
 
-    public static readonly Float128 Two = new Float128(0x4000000000000000UL, 0);
+    public static readonly Float128 Two = new Float128(0, 0x4000, 0, 0);
+    public static readonly Float128 Three = new Float128(0, 0x4000, 0x0000_8000_0000_0000UL, 0);
+    public static readonly Float128 Four = new Float128(0, 0x4001, 0, 0);
+    public static readonly Float128 Five = new Float128(0, 0x4001, 0x0000_4000_0000_0000UL, 0);
 
-    public static readonly Float128 Half = new Float128(0x3FFE000000000000UL, 0);
+    public static readonly Float128 Half = new Float128(false, -1, UFixed128Q112.One);
 
     public static readonly Float128 MaxValue = new Float128(0x7FFEFFFFFFFFFFFFUL, 0xFFFFFFFFFFFFFFFFUL);
 
@@ -190,11 +206,11 @@ public readonly struct Float128 :
     /// <summary>
     /// Float128 の内部表現の上位64ビットを取得します。
     /// </summary>
-    public ulong UpperBits => (ulong)(_bits >> 64);
+    public ulong UpperBits => _upper;
     /// <summary>
     /// Float128 の内部表現の下位64ビットを取得します。
     /// </summary>
-    public ulong LowerBits => (ulong)(_bits & 0xFFFF_FFFF_FFFF_FFFFUL);
+    public ulong LowerBits => _lower;
 
     public bool IsNegative =>
         (UpperBits & SignUpperMask) != 0;
@@ -205,7 +221,7 @@ public readonly struct Float128 :
     /// 指数部（生の値）を取得します。
     /// </summary>
     public int BiasedExponent =>
-        (int)((UpperBits >> 48) & 0x7FFF);
+        (int)((Bits >> FractionLength) & 0x7FFF);
     /// <summary>
     /// 指数を取得します。
     /// </summary>
@@ -223,7 +239,7 @@ public readonly struct Float128 :
     /// ・仮数 0 の場合は、0 を返します。
     /// </summary>
     /// <returns></returns>
-    public UInt128 Significand
+    public UFixed128Q112 Significand
     {
         get
         {
@@ -231,15 +247,13 @@ public readonly struct Float128 :
             if (BiasedExponent == 0)
             {
                 // Subnormal
-                return fraction;
+                return new(fraction);
             }
-            return SignificandOne | fraction;
+            return new(SignificandOne | fraction);
         }
     }
 
-    public bool IsZero =>
-        (UpperBits & 0x7FFFFFFFFFFFFFFFUL) == 0 &&
-        LowerBits == 0;
+    public bool IsZero => Bits == ZeroBits || Bits == NegativeZeroBits;
 
     public bool IsInfinity =>
         BiasedExponent == MaxBiasedExponent &&
@@ -288,30 +302,79 @@ public readonly struct Float128 :
         _bits = new UInt128(upper, lower);
     }
     /// <summary>
+    /// 各部のビットをそのまま指定します。
+    /// </summary>
+    /// <param name="negativeBit">符号(負なら 1)</param>
+    /// <param name="biasedExponentBits">バイアスを足した指数(0～0x7FFF)</param>
+    /// <param name="fractionBits">仮数(0～0x0000FFFFFFFFFFFF_FFFFFFFFFFFFFFFF)</param>
+    public Float128(UInt128 negativeBit, UInt128 biasedExponentBits, UInt128 fractionBits)
+    {
+        if (negativeBit > 1)
+        {
+            throw new ArgumentOutOfRangeException(nameof(negativeBit), $"");
+        }
+        if (biasedExponentBits > 0x7FFF)
+        {
+            throw new ArgumentOutOfRangeException(nameof(biasedExponentBits), $"");
+        }
+        if (fractionBits > FractionMask)
+        {
+            throw new ArgumentOutOfRangeException(nameof(fractionBits), $"");
+        }
+        _bits = (negativeBit << 127) | (biasedExponentBits << 112) | (fractionBits);
+    }
+    /// <summary>
+    /// 各部のビットをそのまま指定します。
+    /// </summary>
+    /// <param name="negativeBit">符号ビット(負なら 1)</param>
+    /// <param name="biasedExponentBits">バイアスを足した指数(0～0x7FFF)</param>
+    /// <param name="fractionUpperBits">仮数の上位64ビット(0～0x0000FFFFFFFFFFFF)</param>
+    /// <param name="fractionLowerBits">仮数の下位64ビット(0～0xFFFFFFFFFFFFFFF)</param>
+    public Float128(UInt64 negativeBit, UInt64 biasedExponentBits, UInt64 fractionUpperBits, UInt64 fractionLowerBits) :
+        this((UInt128)negativeBit, (UInt128)biasedExponentBits, new UInt128(fractionUpperBits, fractionLowerBits))
+    {
+    }
+    /// <summary>
     /// Float128 を構築します。
     /// </summary>
-    /// <param name="negative">符号(負なら true)</param>
+    /// <param name="negative">符号ビット(負なら true)</param>
     /// <param name="exponent">指数[-16383, 16383]</param>
     /// <param name="significand">仮数[0.0～1.999...]</param>
-    public Float128(bool negative, int exponent, UInt128 significand)
+    public Float128(bool negative, int exponent, UFixed128Q112 significand) :
+        this(negative ? UInt128.One : UInt128.Zero,
+            (UInt128)(exponent + ExponentBias),
+            (UInt128)significand.Bits & FractionMask)
     {
         if (exponent < (MinNormalExponent - 1) || exponent > MaxNormalExponent)
         {
             throw new ArgumentOutOfRangeException(nameof(exponent), $"exponent must be in range [{MinNormalExponent - 1}, {MaxNormalExponent}]");
         }
-        _bits = _Pack(negative, exponent, significand);
+        if (significand >= UFixed128Q112.Two)
+        {
+            throw new ArgumentOutOfRangeException(nameof(significand), $"significand must be in range [0.0, 1.999...]");
+        }
     }
     /// <summary>
     /// Float128 を構築します。
     /// </summary>
-    /// <param name="negative">符号(負なら true)</param>
+    /// <param name="negative">符号ビット(負なら true)</param>
     /// <param name="exponent">指数[-16383, 16383]</param>
-    /// <param name="significandHigh">仮数の上位48ビット(49ビット目より高位は無視されます)</param>
-    /// <param name="significandLow">仮数の下位64ビット</param>
-    public Float128(bool negative, int exponent, ulong significandHigh, ulong significandLow) :
-        this(negative, exponent, ((UInt128)significandHigh) << 64 | significandLow)
+    /// <param name="significand">仮数[0.0～1.999...]</param>
+    public Float128(bool negative, int exponent, UInt128 significandBits) :
+        this(negative ? UInt128.One : UInt128.Zero,
+            (UInt128)(exponent + ExponentBias),
+            significandBits & FractionMask)
     {
+        if (exponent < (MinNormalExponent - 1) || exponent > MaxNormalExponent)
+        {
+            throw new ArgumentOutOfRangeException(nameof(exponent), $"exponent must be in range [{MinNormalExponent - 1}, {MaxNormalExponent}]");
+        }
+        if (significandBits >= UFixed128Q112.Two.Bits)
+        {
+            throw new ArgumentOutOfRangeException(nameof(significandBits), $"significand must be in range [0.0, 1.999...]");
+        }
     }
+#if false
     /// <summary>
     /// ビットシフトのみ行う。
     /// </summary>
@@ -372,15 +435,35 @@ public readonly struct Float128 :
         var signBit = negative ? UInt128.One : UInt128.Zero;
         return _BitShiftPack(signBit, biasedExponent, significand & FractionMask);
     }
+#endif
     /// <summary>
     /// 指定されたパラメータから Float128 を作成します。
     /// </summary>
     /// <param name="negative">符号(負なら true)</param>
     /// <param name="exponent">指数[-16383, 16383]</param>
-    /// <param name="significand">仮数</param>
+    /// <param name="significand">仮数(1.0＝1<<112)</param>
     /// <returns></returns>
-    public static Float128 Pack(bool negative, int exponent, UInt128 significand)
+    public static Float128 Create(bool negative, int exponent, UInt128 significand)
     {
+        if (significand == 0)
+        {
+            return GetZero(negative);
+        }
+        return new Float128(negative, exponent, new UFixed128Q112(significand));
+    }
+    /// <summary>
+    /// 指定されたパラメータから Float128 を作成します。
+    /// </summary>
+    /// <param name="negative">符号(負なら true)</param>
+    /// <param name="exponent">指数[-16383, 16383]</param>
+    /// <param name="significand">仮数(1.0＝1<<112)</param>
+    /// <returns></returns>
+    public static Float128 Create(bool negative, int exponent, UFixed128Q112 significand)
+    {
+        if (significand == 0)
+        {
+            return GetZero(negative);
+        }
         return new Float128(negative, exponent, significand);
     }
     // ============================================================
@@ -411,10 +494,16 @@ public readonly struct Float128 :
                 : PositiveInfinity;
         }
 
+        while (significand >= SignificandTwo)
+        {
+            significand >>= 1;
+            exponent++;
+        }
+
         // Normal number
         if (exponent >= MinNormalExponent)
         {
-            return new Float128(negative, exponent, (UInt128)significand);
+            return new(negative, exponent, (UInt128)significand);
         }
         else
         {
@@ -437,11 +526,11 @@ public readonly struct Float128 :
 
             int shift = exponent - MinSubnormalExponent - FractionLength;
 
-            BigInteger fraction;
+            BigInteger shiftedSignificand;
 
             if (shift >= 0)
             {
-                fraction = significand << shift;
+                shiftedSignificand = significand << shift;
             }
             else
             {
@@ -450,19 +539,16 @@ public readonly struct Float128 :
                 BigInteger remainder = significand - (truncated << rightShift);
                 BigInteger half = BigInteger.One << (rightShift - 1);
                 bool roundUp = remainder > half || (remainder == half && !truncated.IsEven);
-                fraction = truncated + (roundUp ? BigInteger.One : BigInteger.Zero);
+                shiftedSignificand = truncated + (roundUp ? BigInteger.One : BigInteger.Zero);
             }
 
             // 丸め処理によって、最小の正規値が得られた可能性があります。
-            if (fraction >= SignificandOne)
+            if (shiftedSignificand >= SignificandOne)
             {
-                return new Float128(negative, -ExponentBias + 1, 0);
+                return new Float128(negative, -ExponentBias + 1, (UInt128)1);
             }
 
-            ulong fractionHigh = (ulong)(fraction >> 64);
-            ulong fractionLow = (ulong)(fraction & 0xFFFFFFFFFFFFFFFFUL);
-
-            return new Float128(negative);
+            return new(negative, -ExponentBias, (UInt128)shiftedSignificand);
         }
     }
     #endregion コンストラクタ
@@ -500,7 +586,7 @@ public readonly struct Float128 :
     /// UInt64 から Float128 に変換します。
     /// 符号を指定できます。
     /// </summary>
-    private static Float128 FromUInt64(ulong value, bool negative)
+    public static Float128 FromUInt64(ulong value, bool negative)
     {
         if (value == 0)
             return negative ? NegativeZero : Zero;
@@ -510,9 +596,23 @@ public readonly struct Float128 :
         int exponent = msb;
 
         UInt128 significand = (UInt128)value << (FractionLength - msb);
-        ulong fractionHigh = (ulong)(significand >> 64) & FractionUpperMask;
-        ulong fractionLow = (ulong)significand;
-        return new Float128(negative, exponent, fractionHigh, fractionLow);
+        return new Float128(negative, exponent, new UFixed128Q112(significand));
+    }
+    /// <summary>
+    /// UInt64 から Float128 に変換します。
+    /// 符号を指定できます。
+    /// </summary>
+    public static Float128 FromUInt64(ulong value, bool negative, int exponent)
+    {
+        if (value == 0)
+            return negative ? NegativeZero : Zero;
+
+        int msb = 63 - BitOperations.LeadingZeroCount(value);
+
+        exponent += msb;
+
+        UInt128 significand = (UInt128)value << (FractionLength - msb);
+        return new Float128(negative, exponent, new UFixed128Q112(significand));
     }
     /// <summary>
     /// UInt128 から Float128 に変換します。
@@ -564,46 +664,60 @@ public readonly struct Float128 :
     /// <summary>
     /// double から Float128 に変換します。
     /// </summary>
-    public static Float128 FromDouble(double value)
+    public static Float128 FromDouble(ExtendedDouble value)
     {
-        ulong bits = (ulong)BitConverter.DoubleToInt64Bits(value);
+        bool negative = value.IsNegative;
 
-        bool negative = (bits & 0x8000000000000000UL) != 0;
+        int exponent = (int)value.Exponent;
 
-        int exponent = (int)((bits >> 52) & 0x7FF);
+        ulong fraction = value.MantissaBits;
 
-        ulong fraction = bits & 0x000FFFFFFFFFFFFFUL;
-
-        if (exponent == 0x7FF)
+        if (value.IsZero)
+        {
+            if(negative)
+            {
+                return NegativeZero;
+            }
+            return Zero;
+        }
+        if (value.IsInfinity)
         {
             if (fraction == 0)
+            {
                 return negative ? NegativeInfinity : PositiveInfinity;
-
+            }
             return NaN;
         }
-
-        if (exponent == 0)
+        if(value.IsNaN)
         {
-            if (fraction == 0)
-                return negative ? NegativeZero : Zero;
-
-            // Convert double subnormal to exact binary128.
-            int shift = BitOperations.LeadingZeroCount(fraction) - 11;
-
-            ulong normalized = fraction << shift;
-
-            int e = -1022 - shift;
-
-            UInt128 significand = (UInt128)normalized << 60;
-
-            return Pack(negative, e, significand);
+            return NaN;
         }
+        ulong significand52 = fraction | (1UL << 52);
+        var significand = new UFixed128Q112(((UInt128)significand52) << 60);
+        return new(negative, exponent, significand);
 
-        int unbiased = exponent - 1023;
+        //if (exponent == 0)
+        //{
+        //    if (fraction == 0)
+        //        return negative ? NegativeZero : Zero;
 
-        UInt128 sig = ((UInt128)(fraction | (1UL << 52))) << 60;
+        //    // Convert double subnormal to exact binary128.
+        //    int shift = BitOperations.LeadingZeroCount(fraction) - 11;
 
-        return Pack(negative, unbiased, sig);
+        //    ulong normalized = fraction << shift;
+
+        //    int e = -1022 - shift;
+
+        //    UInt128 significand = (UInt128)normalized << 60;
+
+        //    return Pack(negative, e, significand);
+        //}
+
+        //int unbiased = exponent - 1023;
+
+        //UInt128 sig = ((UInt128)(fraction | (1UL << 52))) << 60;
+
+        //return Pack(negative, unbiased, sig);
     }
     /// <summary>
     /// Float128 を double に変換します。
@@ -621,7 +735,7 @@ public readonly struct Float128 :
 
         int exponent = Exponent;
 
-        double result = (double)Significand * Math.Pow(2.0, exponent - FractionLength);
+        double result = (double)Significand * Math.Pow(2.0, exponent);
 
         return IsNegative
             ? -result
@@ -673,11 +787,12 @@ public readonly struct Float128 :
     #endregion Internal representation
 
     #region Rounding
+#if false
     /// <summary>
     /// value を shift ビット右に丸めてシフトします。
     /// * 境界値では、最後のbitが偶数になるように丸めます。
     /// </summary>
-    private static UInt128 RoundRightShift(UInt128 value, int shift)
+    public static UInt128 RoundRightShift(UInt128 value, int shift)
     {
         if (shift <= 0)
             return value << (-shift);
@@ -700,6 +815,7 @@ public readonly struct Float128 :
 
         return result;
     }
+#endif
     #endregion Rounding
 
     #region Operators
@@ -728,48 +844,43 @@ public readonly struct Float128 :
         bool signA = a.IsNegative;
         bool signB = b.IsNegative;
 
-        int expA = a.Exponent;
-        int expB = b.Exponent;
+        int aExponent = a.Exponent;
+        int bExponent = b.Exponent;
 
-        UInt128 sigA = a.Significand;
-        UInt128 sigB = b.Significand;
+        UFixed128Q112 aSignificand = a.Significand;
+        UFixed128Q112 bSignificand = b.Significand;
+        UFixed128Q115 aExtraSignificand = (UFixed128Q115)aSignificand;
+        UFixed128Q115 bExtraSignificand = (UFixed128Q115)bSignificand;
 
-        // Add 3 extra bits:
-        // guard, round, sticky.
-        sigA <<= 3;
-        sigB <<= 3;
-
-        if (expA < expB)
+        if (aExponent < bExponent)
         {
-            Swap(ref expA, ref expB);
-            Swap(ref sigA, ref sigB);
+            Swap(ref aExponent, ref bExponent);
+            Swap(ref aExtraSignificand, ref bExtraSignificand);
             Swap(ref signA, ref signB);
         }
 
-        int diff = expA - expB;
+        int diff = aExponent - bExponent;
 
-        sigB = ShiftRightSticky(sigB, diff);
+        bExtraSignificand = ShiftRightSticky(bExtraSignificand, diff);
 
         if (signA == signB)
         {
-            UInt128 result = sigA + sigB;
-
-            return NormalizeAndRound(signA, expA, result);
+            var result = aExtraSignificand + bExtraSignificand;
+            return NormalizeAndRound(signA, aExponent, result);
         }
         else
         {
-            if (sigA == sigB)
-                return Zero;
-
-            if (sigA < sigB)
+            if (aExtraSignificand == bExtraSignificand)
             {
-                Swap(ref sigA, ref sigB);
+                return Zero;
+            }
+            if (aExtraSignificand < bExtraSignificand)
+            {
+                Swap(ref aExtraSignificand, ref bExtraSignificand);
                 signA = signB;
             }
-
-            UInt128 result = sigA - sigB;
-
-            return NormalizeAndRound(signA, expA, result);
+            var result = aExtraSignificand - bExtraSignificand;
+            return NormalizeAndRound(signA, aExponent, result);
         }
     }
 
@@ -795,19 +906,15 @@ public readonly struct Float128 :
 
         if (a.IsZero || b.IsZero)
         {
-            return
-                a.IsNegative ^ b.IsNegative ? NegativeZero : Zero;
+            return a.IsNegative ^ b.IsNegative ? NegativeZero : Zero;
         }
 
         bool sign = a.IsNegative ^ b.IsNegative;
-
         int exponent = a.Exponent + b.Exponent;
+        BigInteger significandA = a.Significand.Bits;
+        BigInteger significandB = b.Significand.Bits;
 
-        UInt128 sigA = a.Significand;
-
-        UInt128 sigB = b.Significand;
-
-        UInt256 product = UInt256.Multiply(sigA, sigB);
+        BigInteger product = BigInteger.Multiply(significandA, significandB);
 
         // Product is approximately:
         //
@@ -816,45 +923,41 @@ public readonly struct Float128 :
         // => 226-bit integer.
         //
         // We need 113 significant bits plus G/R/S.
+        var top = product.GetBitLength() - 1;
+        if (top < 115)
+        {
 
-        int top = product.BitLength - 1;
+        }
+        int shift = (int)top - 115;
 
-        int shift = top - 115;
-
-        UInt128 rounded;
+        UInt128 roundedBits;
 
         if (shift > 0)
         {
-            UInt256 shifted = product >> shift;
+            var shifted = product >> shift;
 
-            rounded = shifted.Low128;
+            roundedBits = (UInt128)shifted;
 
-            if (product.HasAnyLowBits(shift - 1))
+            //if (product.HasAnyLowBits(shift - 1))
             {
                 // Sticky information is incorporated below.
             }
-            bool guard = product.GetBit(shift - 1);
-            bool sticky = product.HasAnyLowBits(shift - 1);
-            if (guard &&(sticky || (rounded & 1) != 0))
-            {
-                rounded++;
-            }
+            //bool guard = GetBit(rounded, shift - 1);
+            //bool sticky = product.HasAnyLowBits(shift - 1);
+            //if (guard && (sticky || (rounded & 1) != 0))
+            //{
+            //    rounded++;
+            //}
         }
         else
         {
-            rounded = product.Low128 << (-shift);
+            roundedBits = (UInt128)(product) << (-shift);
         }
 
         // Remove 3 extra bits.
-        rounded = RoundRightShift(rounded, 3);
-
-        if (rounded >= SignificandOne)
-        {
-            rounded >>= 1;
-            exponent++;
-        }
-
-        return Pack(sign, exponent, rounded);
+        var rounded = new UFixed128Q115(roundedBits);
+        var roundedSignificand = (UFixed128Q112)rounded;
+        return new Float128(sign, exponent, roundedSignificand);
     }
 
     public static Float128 operator /(Float128 a, Float128 b)
@@ -897,8 +1000,8 @@ public readonly struct Float128 :
         }
 
         int shift = a.Exponent - b.Exponent;
-        var numerator = a.Significand;
-        var denominator = b.Significand;
+        BigInteger numerator = a.Significand.Bits;
+        BigInteger denominator = b.Significand.Bits;
         if (shift > 0)
         {
             numerator <<= shift;
@@ -909,49 +1012,50 @@ public readonly struct Float128 :
         }
         return FromBigIntegerRatio(sign, numerator, denominator);
     }
-#endregion Operators
+    #endregion Operators
 
     #region Normalize / round
-    private static Float128 NormalizeAndRound(bool negative, int exponent, UInt128 value)
+    /// <summary>
+    /// 
+    /// </summary>
+    /// <param name="negative"></param>
+    /// <param name="exponent"></param>
+    /// <param name="significand"></param>
+    /// <returns></returns>
+    public static Float128 NormalizeAndRound(bool negative, int exponent, UFixed128Q115 significand)
     {
-        if (value == 0)
+        if (significand == UFixed128Q115.Zero)
             return negative ? NegativeZero : Zero;
 
         // value contains 3 extra bits.
-        UInt128 target = UInt128.One << 115;
-
-        while (value >= (target << 1))
+        // Normalize significand to be in the range [1.0, 2.0)
+        while (significand >= UFixed128Q115.One)
         {
-            bool sticky = (value & 1) != 0;
-
-            value >>= 1;
-
+            bool sticky = (significand.Bits & 1) != 0;
+            significand >>= 1;
             if (sticky)
-                value |= 1;
-
+            {
+                significand |= 1;
+            }
             exponent++;
         }
-
-        while (value < target &&
-               exponent > MinNormalExponent)
+        // Normalize significand to be in the range [1.0, 2.0)
+        while (significand < UFixed128Q115.One && exponent > MinNormalExponent)
         {
-            value <<= 1;
+            significand <<= 1;
             exponent--;
         }
-
-        UInt128 rounded = RoundRightShift(value, 3);
-
-        if (rounded > SignificandOne)
-        {
-            rounded >>= 1;
-            exponent++;
-        }
-
-        return Pack(negative, exponent, rounded);
+        return new Float128(negative, exponent, (UFixed128Q112)significand);
     }
     #endregion Normalize / round
 
     #region Shift with sticky bit
+    /// <summary>
+    /// 右シフトを行い、シフトされたビットの中に1があれば、最下位ビットを1にする。
+    /// </summary>
+    /// <param name="value"></param>
+    /// <param name="shift"></param>
+    /// <returns></returns>
     private static UInt128 ShiftRightSticky(UInt128 value, int shift)
     {
         if (shift <= 0)
@@ -963,20 +1067,18 @@ public readonly struct Float128 :
         UInt128 result = value >> shift;
 
         UInt128 mask = (UInt128.One << shift) - 1;
-
+        // Sticky bit を計算する
         if ((value & mask) != 0)
             result |= 1;
 
         return result;
     }
-    #endregion Shift with sticky bit
-
-    private static void Swap<T>(ref T a, ref T b)
+    private static UFixed128Q115 ShiftRightSticky(UFixed128Q115 value, int shift)
     {
-        T t = a;
-        a = b;
-        b = t;
+        var result = ShiftRightSticky((UInt128)value.Bits, shift);
+        return new UFixed128Q115(result);
     }
+    #endregion Shift with sticky bit
 
     #region Comparison
     /// <summary>
@@ -1014,7 +1116,7 @@ public readonly struct Float128 :
         if (obj is Float128 other)
             return CompareTo(other);
 
-        throw new ArgumentException($"Object must be of type {nameof(Float128)}.",nameof(obj));
+        throw new ArgumentException($"Object must be of type {nameof(Float128)}.", nameof(obj));
     }
     /// <summary>
     /// Float128 の大きさを比較します。
@@ -1028,9 +1130,9 @@ public readonly struct Float128 :
         if (e1 != e2)
             return e1.CompareTo(e2);
 
-        UInt128 s1 = Significand;
+        UInt128 s1 = (UInt128)Significand.Bits;
 
-        UInt128 s2 = other.Significand;
+        UInt128 s2 = (UInt128)other.Significand.Bits;
 
         return s1.CompareTo(s2);
     }
@@ -1113,7 +1215,7 @@ public readonly struct Float128 :
 
         int fractionalBitCount = FractionLength - exponent;
         UInt128 mask = (UInt128.One << fractionalBitCount) - 1;
-        return (value.Significand & mask) == 0;
+        return ((UInt128)value.Significand.Bits & mask) == 0;
     }
 
     public static bool IsEvenInteger(Float128 value)
@@ -1320,7 +1422,7 @@ public readonly struct Float128 :
             return value;
 
         int clearBits = FractionLength - exponent;
-        UInt128 raw = value.Significand;
+        UInt128 raw = (UInt128)value.Significand.Bits;
         UInt128 mask = (UInt128.One << clearBits) - 1;
         raw &= ~mask;
         return Pack(value.IsNegative, exponent, raw);
@@ -1797,9 +1899,7 @@ public readonly struct Float128 :
     {
         if (significand.IsZero)
         {
-            return negative
-                ? NegativeZero
-                : Zero;
+            return GetZero(negative);
         }
 
         // --------------------------------------------------------
@@ -1849,9 +1949,7 @@ public readonly struct Float128 :
     {
         if (value.IsZero)
         {
-            return negative
-                ? NegativeZero
-                : Zero;
+            return GetZero(negative);
         }
 
         int bitLength = GetBitLength(value);
@@ -1894,9 +1992,7 @@ public readonly struct Float128 :
     {
         if (numerator.IsZero)
         {
-            return negative
-                ? NegativeZero
-                : Zero;
+            return GetZero(negative);
         }
 
         if (denominator.Sign <= 0)
@@ -1932,7 +2028,7 @@ public readonly struct Float128 :
         {
             // 2^exponent <= value < 2^(exponent+1) を満たす。
             double q = (double)numerator / (double)denominator;
-            if (double.Pow(2, exponent) <= q &&q < double.Pow(2, exponent + 1))
+            if (double.Pow(2, exponent) <= q && q < double.Pow(2, exponent + 1))
             {
                 // OK
             }
@@ -1999,7 +2095,7 @@ public readonly struct Float128 :
         // --------------------------------------------------------
 #if DEBUG
         {
-            Fixed128Q112 q = new Fixed128Q112((UInt128)quotient);
+            UFixed128Q112 q = new UFixed128Q112((UInt128)quotient);
         }
 #endif
         while (quotient >= SignificandTwo)
@@ -2008,7 +2104,7 @@ public readonly struct Float128 :
             exponent++;
 #if DEBUG
             {
-                Fixed128Q112 q = new Fixed128Q112((UInt128)quotient);
+                UFixed128Q112 q = new UFixed128Q112((UInt128)quotient);
             }
 #endif
         }
@@ -2016,6 +2112,7 @@ public readonly struct Float128 :
     }
     #endregion 他の型からの変換
 
+    #region Utility
     /// <summary>
     /// 何ビットの整数として表現されているかを調べる
     /// 例：13 = 0b1101　・・・　4ビット
@@ -2039,6 +2136,28 @@ public readonly struct Float128 :
         return (int)value.GetBitLength();
 #endif
     }
+    public static Float128 GetZero(bool negative)
+    {
+        if (negative)
+        {
+            return NegativeZero;
+        }
+        return Zero;
+    }
+
+    private static void Swap<T>(ref T a, ref T b)
+    {
+        T t = a;
+        a = b;
+        b = t;
+    }
+    static bool GetBit(UInt128 value, int index)
+    {
+        if (index < 0 || index >= 128)
+            throw new ArgumentOutOfRangeException(nameof(index));
+        return (value & (UInt128.One << index)) != 0;
+    }
+    #endregion Utility
 
     #region ToString
 #if true
@@ -2145,7 +2264,7 @@ public readonly struct Float128 :
                 : "Infinity";
         }
 
-        BigInteger significand = Significand;
+        BigInteger significand = (BigInteger)Significand.Bits;
 
         /*
          * ±0
@@ -2318,7 +2437,7 @@ public readonly struct Float128 :
             return "-Infinity";
 
         // 符号を除いた仮数部
-        BigInteger significand = Significand;
+        BigInteger significand = (BigInteger)Significand.Bits;
 
         // ±0
         if (significand.IsZero)
@@ -2732,7 +2851,7 @@ public readonly struct Float128 :
                 : "Infinity";
         }
 
-        BigInteger significand = Significand;
+        BigInteger significand = (BigInteger)Significand.Bits;
 
         if (significand.IsZero)
         {
@@ -2863,7 +2982,7 @@ public readonly struct Float128 :
          *
          * として取得する。
          */
-        BigInteger significand = Significand;
+        BigInteger significand = (BigInteger)Significand.Bits;
 
         int binaryExponent = Exponent - FractionLength;
 
@@ -3043,7 +3162,7 @@ public readonly struct Float128 :
          * significand × 2^(exponent - 112)
          */
 
-        BigInteger significand = Significand;
+        BigInteger significand = (BigInteger)Significand.Bits;
 
         int binaryExponent = Exponent - FractionLength;
 

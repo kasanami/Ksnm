@@ -116,7 +116,11 @@ public readonly struct UInt256 :
     }
     public bool IsZero => U0 == 0 && U1 == 0 && U2 == 0 && U3 == 0;
     #endregion プロパティ
-
+    /// <summary>
+    /// 
+    /// </summary>
+    /// <param name="index"></param>
+    /// <returns></returns>
     public bool GetBit(int index)
     {
         if (index < 0 || index >= 256)
@@ -136,7 +140,11 @@ public readonly struct UInt256 :
 
         return ((value >> bit) & 1) != 0;
     }
-
+    /// <summary>
+    /// 
+    /// </summary>
+    /// <param name="count"></param>
+    /// <returns></returns>
     public bool HasAnyLowBits(int count)
     {
         if (count <= 0)

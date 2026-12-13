@@ -12,6 +12,56 @@ namespace ConsoleApp
         public static void Run()
         {
             Console.WriteLine(Ksnm.Debug.GetFilePathAndLineNumber());
+            //
+            {
+                Fixed128Q115 fixed128Q115 = 123;
+                Console.WriteLine($"{nameof(Fixed128Q115)}={fixed128Q115}");
+            }
+            {
+                Fixed128Q112 fixed128Q112 = 123;
+                Console.WriteLine($"{nameof(Fixed128Q112)}={fixed128Q112}");
+            }
+            {
+                Console.WriteLine($"{nameof(Float128.NormalizeAndRound)}");
+                for (double source = -8.0; source <= 8.0; source += 0.25)
+                {
+                    Float128 a = source;
+                    bool isNegative = a.IsNegative;
+                    int exponent = a.Exponent;
+                    var significand = a.Significand;
+                    Float128 b = Float128.NormalizeAndRound(isNegative, exponent, (UFixed128Q115)significand);
+
+                    Console.WriteLine($"{nameof(a)}:{a} => {nameof(b)}:{b}");
+                }
+            }
+            //
+            {
+                Float128 float128 = Float128.PositiveInfinity;
+                Console.WriteLine(nameof(Float128.PositiveInfinity));
+                Console.WriteLine($"{nameof(float128.Bits)}:{float128.Bits:X16}");
+                Console.WriteLine($"{nameof(float128.UpperBits)}:{float128.UpperBits:X16}");
+                Console.WriteLine($"{nameof(float128.LowerBits)}:{float128.LowerBits:X16}");
+                float128 = Float128.Two;
+                Console.WriteLine($"{nameof(Float128.Two)}={float128}");
+                Console.WriteLine($"{nameof(float128.Bits)}:{float128.Bits:X16}");
+                Console.WriteLine($"{nameof(float128.UpperBits)}:{float128.UpperBits:X16}");
+                Console.WriteLine($"{nameof(float128.LowerBits)}:{float128.LowerBits:X16}");
+                float128 = Float128.One;
+                Console.WriteLine($"{nameof(Float128.One)}={float128}");
+                Console.WriteLine($"{nameof(float128.Bits)}:{float128.Bits:X16}");
+                Console.WriteLine($"{nameof(float128.UpperBits)}:{float128.UpperBits:X16}");
+                Console.WriteLine($"{nameof(float128.LowerBits)}:{float128.LowerBits:X16}");
+                float128 = Float128.Epsilon;
+                Console.WriteLine($"{nameof(Float128.Epsilon)}");
+                Console.WriteLine($"{nameof(float128.Bits)}:{float128.Bits:X16}");
+                Console.WriteLine($"{nameof(float128.UpperBits)}:{float128.UpperBits:X16}");
+                Console.WriteLine($"{nameof(float128.LowerBits)}:{float128.LowerBits:X16}");
+                float128 = Float128.Zero;
+                Console.WriteLine($"{nameof(Float128.Zero)}={float128}");
+                Console.WriteLine($"{nameof(float128.Bits)}:{float128.Bits:X16}");
+                Console.WriteLine($"{nameof(float128.UpperBits)}:{float128.UpperBits:X16}");
+                Console.WriteLine($"{nameof(float128.LowerBits)}:{float128.LowerBits:X16}");
+            }
             {
                 var bits = BitConverter.DoubleToInt64Bits(Float64.MaxValue);
                 Console.WriteLine($"{nameof(Float64.MaxValue)}:{bits:X16}");

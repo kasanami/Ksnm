@@ -198,16 +198,16 @@ namespace Ksnm.Numerics
             }
             set => MantissaBits = value;
         }
-        int IFloatingPointProperties<BitsType>.MantissaLength => MantissaLength;
         public double Coefficient => Mantissa / (double)(1ul << MantissaLength);
-        bool IFloatingPointProperties<BitsType>.IsPositive => BaseType.IsPositive(Value);
-        bool IFloatingPointProperties<BitsType>.IsNegative => BaseType.IsNegative(Value);
-        bool IFloatingPointProperties<BitsType>.IsZero => Value == 0;
+        public bool IsPositive => BaseType.IsPositive(Value);
+        public bool IsNegative => BaseType.IsNegative(Value);
         public bool IsZero => Value == 0;
-        bool IFloatingPointProperties<BitsType>.IsInfinity => BaseType.IsInfinity(Value);
-        bool IFloatingPointProperties<BitsType>.IsPositiveInfinity => BaseType.IsPositiveInfinity(Value);
-        bool IFloatingPointProperties<BitsType>.IsNegativeInfinity => BaseType.IsNegativeInfinity(Value);
-        bool IFloatingPointProperties<BitsType>.IsNaN => BaseType.IsNaN(Value);
+        public bool IsInfinity => BaseType.IsInfinity(Value);
+        public bool IsPositiveInfinity => BaseType.IsPositiveInfinity(Value);
+        public bool IsNegativeInfinity => BaseType.IsNegativeInfinity(Value);
+        public bool IsNaN => BaseType.IsNaN(Value);
+
+        int IFloatingPointProperties<ulong>.MantissaLength => throw new NotImplementedException();
         #endregion プロパティ
 
         #region コンストラクタ

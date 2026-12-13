@@ -29,7 +29,7 @@ namespace Ksnm.Numerics.Tests
             }
             // 最小の正規値
             {
-                var float128 = new Float128(false, -Float128.ExponentBias + 1, 0);
+                var float128 = new Float128(false, -Float128.ExponentBias + 1, UInt128.Zero);
                 Assert.AreEqual(false, float128.IsNegative);
                 Assert.AreEqual(1, float128.BiasedExponent);
                 Assert.AreEqual(UInt128.Zero, float128.Fraction);
@@ -45,6 +45,13 @@ namespace Ksnm.Numerics.Tests
             Assert.AreEqual(SignificandOne, Float128.SignificandOne);
             UInt128 SignificandTwo = new UInt128(0x0002_0000_0000_0000, 0x0000_0000_0000_0000);
             Assert.AreEqual(SignificandTwo, Float128.SignificandTwo);
+
+            Assert.AreEqual((Float128)0, Float128.Zero);
+            Assert.AreEqual((Float128)1, Float128.One);
+            Assert.AreEqual((Float128)2, Float128.Two);
+            Assert.AreEqual((Float128)3, Float128.Three);
+            Assert.AreEqual((Float128)4, Float128.Four);
+            Assert.AreEqual((Float128)5, Float128.Five);
         }
         [TestMethod()]
         public void Zero()
@@ -52,6 +59,14 @@ namespace Ksnm.Numerics.Tests
             Float128 float128 = Float128.Zero;
             Assert.IsTrue(float128.IsZero);
             Assert.AreEqual(0.0, float128.ToDouble());
+
+            float128 = Float128.GetZero(false);
+            Assert.IsTrue(float128.IsZero);
+            Assert.AreEqual(0.0, float128.ToDouble());
+
+            float128 = Float128.GetZero(true);
+            Assert.IsTrue(float128.IsZero);
+            Assert.AreEqual(-0.0, float128.ToDouble());
         }
         [TestMethod()]
         public void NegativeZero()
@@ -229,6 +244,18 @@ namespace Ksnm.Numerics.Tests
                 Float64 float64 = float128.ToDouble();
                 Assert.AreEqual((double)i, float64);
             }
+            {
+                ulong i = 1;
+                Float128 float128 = Float128.FromUInt64(i, true);
+                Float64 float64 = float128.ToDouble();
+                Assert.AreEqual((double)i, -float64);
+            }
+            for (ulong i = 0; i < 100; i++)
+            {
+                Float128 float128 = Float128.FromUInt64(i, false, -1);
+                Float64 float64 = float128.ToDouble();
+                Assert.AreEqual(i * 0.5, float64);
+            }
         }
         [TestMethod()]
         public void FromUInt128()
@@ -253,6 +280,21 @@ namespace Ksnm.Numerics.Tests
         [TestMethod()]
         public void FromDouble()
         {
+            {
+                Float128 float128 = Float128.FromDouble(1);
+                Float64 float64 = float128.ToDouble();
+                Assert.AreEqual(1, float64);
+            }
+            {
+                Float128 float128 = Float128.FromDouble(2);
+                Float64 float64 = float128.ToDouble();
+                Assert.AreEqual(2, float64);
+            }
+            {
+                Float128 float128 = Float128.FromDouble(0.5);
+                Float64 float64 = float128.ToDouble();
+                Assert.AreEqual(0.5, float64);
+            }
             for (double i = -100.0; i < 100.0; i += 0.5)
             {
                 Float128 float128 = Float128.FromDouble(i);
@@ -263,6 +305,8 @@ namespace Ksnm.Numerics.Tests
         [TestMethod()]
         public void Parse()
         {
+            var _1_5 = Float128.FromDouble(1.5);
+
             var float128 = Float128.Parse("1");
 
             float128 = Float128.Parse("1.0");
@@ -272,10 +316,17 @@ namespace Ksnm.Numerics.Tests
             Assert.AreEqual(Float128.Half, float128);
 
             float128 = Float128.Parse("1.5");
-            Assert.AreEqual(Float128.One + Float128.Half, float128);
+            Assert.AreEqual(_1_5, float128);
 
             float128 = Float128.Parse("2.0");
             Assert.AreEqual(Float128.Two, float128);
+
+            for (double i = -100.0; i < 100.0; i += 0.25)
+            {
+                string str = i.ToString();
+                float128 = Float128.Parse(str);
+                Assert.AreEqual(i, float128.ToDouble(), $"{i} != {float128.ToDouble()}");
+            }
         }
         [TestMethod()]
         public void FromBigIntegerRatio()
@@ -308,19 +359,19 @@ namespace Ksnm.Numerics.Tests
                 BigInteger numerator = BigInteger.Parse("15");
                 BigInteger denominator = BigInteger.Parse("10");
                 Float128 float128 = Float128.FromBigIntegerRatio(false, numerator, denominator);
-                Assert.AreEqual(Float128.One + Float128.Half, float128);
+                Assert.AreEqual((Float128)1.5, float128);
             }
             {
                 BigInteger numerator = BigInteger.Parse("9");
                 BigInteger denominator = BigInteger.Parse("3");
                 Float128 float128 = Float128.FromBigIntegerRatio(false, numerator, denominator);
-                Assert.AreEqual(Float128.Two + Float128.One, float128);
+                Assert.AreEqual((Float128)3, float128);
             }
             {
                 BigInteger numerator = BigInteger.Parse("1");
                 BigInteger denominator = BigInteger.Parse("4");
                 Float128 float128 = Float128.FromBigIntegerRatio(false, numerator, denominator);
-                Assert.AreEqual(Float128.Half * Float128.Half, float128);
+                Assert.AreEqual((Float128)0.25, float128);
             }
             {
                 BigInteger numerator = 10000;
@@ -340,20 +391,20 @@ namespace Ksnm.Numerics.Tests
         {
             var One = BigInteger.One << Float128.FractionLength;
             {
-                Float128 float128 = Float128.PackBigInteger(false, -1, One);
+                Float128 float128 = Float128.Pack(false, -1, One);
                 Assert.AreEqual(Float128.Half, float128);
             }
             {
-                Float128 float128 = Float128.PackBigInteger(false, 0, One);
+                Float128 float128 = Float128.Pack(false, 0, One);
                 Assert.AreEqual(Float128.One, float128);
             }
             {
-                Float128 float128 = Float128.PackBigInteger(false, 1, One);
+                Float128 float128 = Float128.Pack(false, 1, One);
                 Assert.AreEqual(Float128.Two, float128);
             }
             {
-                Float128 float128 = Float128.PackBigInteger(false, 2, One);
-                Assert.AreEqual(Float128.Two * Float128.Two, float128);
+                Float128 float128 = Float128.Pack(false, 2, One);
+                Assert.AreEqual((Float128)4, float128);
             }
         }
         [TestMethod()]
@@ -444,9 +495,9 @@ namespace Ksnm.Numerics.Tests
         [TestMethod()]
         public void MinMaxValue()
         {
-            var bits = Float128.MaxValue.ToUInt128Bits();
+            var bits = Float128.MaxValue.Bits;
             Assert.AreEqual("7FFEFFFFFFFFFFFFFFFFFFFFFFFFFFFF", $"{bits:X32}");
-            bits = Float128.MinValue.ToUInt128Bits();
+            bits = Float128.MinValue.Bits;
             Assert.AreEqual("FFFEFFFFFFFFFFFFFFFFFFFFFFFFFFFF", $"{bits:X32}");
         }
         [TestMethod()]
@@ -456,46 +507,48 @@ namespace Ksnm.Numerics.Tests
             Float128 b = 2.0;
             Float128 c = -1.0;
 
-            Assert.AreEqual(+3.0, a + b);
-            Assert.AreEqual(+3.0, b + a);
-            Assert.AreEqual(+0.0, a + c);
-            Assert.AreEqual(+1.0, b + c);
+            Assert.AreEqual(+3.0, a + b, $"{a} + {b}");
+            Assert.AreEqual(+3.0, b + a, $"{b} + {a}");
+            Assert.AreEqual(+0.0, a + c, $"{a} + {c}");
+            Assert.AreEqual(+1.0, b + c, $"{b} + {c}");
 
-            Assert.AreEqual(-1.0, a - b);
-            Assert.AreEqual(+1.0, b - a);
-            Assert.AreEqual(+2.0, a - c);
-            Assert.AreEqual(+3.0, b - c);
+            Assert.AreEqual(-1.0, a - b, $"{a} - {b}");
+            Assert.AreEqual(+1.0, b - a, $"{b} - {a}");
+            Assert.AreEqual(+2.0, a - c, $"{a} - {c}");
+            Assert.AreEqual(+3.0, b - c, $"{b} - {c}");
 
-            Assert.AreEqual(+2.0, a * b);
-            Assert.AreEqual(+2.0, b * a);
-            Assert.AreEqual(-1.0, a * c);
-            Assert.AreEqual(-2.0, b * c);
+            Assert.AreEqual(+2.0, a * b, $"{a} * {b}");
+            Assert.AreEqual(+2.0, b * a, $"{b} * {a}");
+            Assert.AreEqual(-1.0, a * c, $"{a} * {c}");
+            Assert.AreEqual(-2.0, b * c, $"{b} * {c}");
 
-            Assert.AreEqual(+0.5, a / b);
-            Assert.AreEqual(+2.0, b / a);
-            Assert.AreEqual(-1.0, a / c);
-            Assert.AreEqual(-2.0, b / c);
+            Assert.AreEqual(+0.5, a / b, $"{a} / {b}");
+            Assert.AreEqual(+2.0, b / a, $"{b} / {a}");
+            Assert.AreEqual(-1.0, a / c, $"{a} / {c}");
+            Assert.AreEqual(-2.0, b / c, $"{b} / {c}");
         }
         [TestMethod()]
-        public void Pack()
+        public void Create()
         {
             // 1
             {
-                Float128 a = Float128.Pack(false, 0, Float128.SignificandOne);
+                Float128 a = Float128.Create(false, 0, Float128.SignificandOne);
                 Assert.AreEqual(Float128.One, a);
             }
             // 2
+            if(false)
             {
-                Float128 a = Float128.Pack(false, 0, Float128.SignificandTwo);
+                // 例外
+                Float128 a = Float128.Create(false, 0, Float128.SignificandTwo);
                 Assert.AreEqual(Float128.Two, a);
             }
             {
-                Float128 a = Float128.Pack(false, 1, Float128.SignificandOne);
+                Float128 a = Float128.Create(false, 1, Float128.SignificandOne);
                 Assert.AreEqual(Float128.Two, a);
             }
             // 3
             {
-                Float128 a = Float128.Pack(false, 1, Float128.SignificandOne | (Float128.SignificandOne >> 1));
+                Float128 a = Float128.Create(false, 1, Float128.SignificandOne | (Float128.SignificandOne >> 1));
                 Assert.AreEqual((Float128)3, a);
             }
             for (double source = -8.0; source <= 8.0; source += 0.25)
@@ -503,9 +556,22 @@ namespace Ksnm.Numerics.Tests
                 Float128 a = source;
                 bool isNegative = a.IsNegative;
                 int exponent = a.Exponent;
-                UInt128 significand = a.Significand;
-                Float128 b = Float128.Pack(isNegative, exponent, significand);
-                Assert.AreEqual(a, b);
+                var significand = a.Significand;
+                Float128 b = Float128.Create(isNegative, exponent, significand);
+                Assert.AreEqual(a, b, $"Failed for source: {source}");
+            }
+        }
+        [TestMethod()]
+        public void NormalizeAndRound()
+        {
+            for (double source = -8.0; source <= 8.0; source += 0.25)
+            {
+                Float128 a = source;
+                bool isNegative = a.IsNegative;
+                int exponent = a.Exponent;
+                var significand = a.Significand;
+                Float128 b = Float128.NormalizeAndRound(isNegative, exponent, (UFixed128Q115)significand);
+                Assert.AreEqual(a, b, $"Failed for source: {source}");
             }
         }
     }

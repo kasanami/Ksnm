@@ -22,13 +22,13 @@ namespace ConsoleApp
         {
             //RandomTest.Run();
             //CryptographyTest.Run();
-            //NumericsTest.Run();
+            NumericsTest.Run();
             //GraphicsTest.Run();
             //ConjectureTest.Run();
             //MathTest.Run();
             //GenericMathTest.Run();
             //AITest.Run();
-            UnitsTest.Run();
+            //UnitsTest.Run();
 
             // Benchmark
 #if !DEBUG
