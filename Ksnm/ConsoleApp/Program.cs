@@ -20,9 +20,9 @@ namespace ConsoleApp
     {
         private static void Main(string[] args)
         {
-            //RandomTest.Run();
+            RandomTest.Run();
             //CryptographyTest.Run();
-            NumericsTest.Run();
+            //NumericsTest.Run();
             //GraphicsTest.Run();
             //ConjectureTest.Run();
             //MathTest.Run();

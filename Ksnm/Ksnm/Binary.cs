@@ -466,6 +466,14 @@ namespace Ksnm
         /// <summary>
         /// 指定された値から変換された 32 ビット符号なし整数を返します。
         /// </summary>
+        public static uint ToUInt32(byte byte0, byte byte1, byte byte2, byte byte3)
+        {
+            return ((uint)byte0 << 24) | ((uint)byte1 << 16) | ((uint)byte2 << 8) | byte3;
+        }
+
+        /// <summary>
+        /// 指定された値から変換された 32 ビット符号なし整数を返します。
+        /// </summary>
         /// <param name="left">上位16ビットを指定する値</param>
         /// <param name="right">下位16ビットを指定する値</param>
         public static uint ToUInt32(ushort left, ushort right)
